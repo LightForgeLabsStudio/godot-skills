@@ -23,13 +23,16 @@ Add this to the project's `AGENTS.md`:
   and validation runs its smell check.
 ```
 
-Then run the smell check from the project's validation script, over the game-code folders:
+Then run the smell check from the project's validation script, over the game-code folders, and fail validation when it exits non-zero:
 
-```sh
-python ~/.agents/skills/godot/scripts/smell_check.py game foundation
+```powershell
+& python "$HOME\.agents\skills\godot\scripts\smell_check.py" game foundation
+if ($LASTEXITCODE -ne 0) { throw "smell check failed" }
 ```
 
-`--report` prints findings without failing, which is useful for sizing a retrofit on an existing codebase. Tag a deliberate exception `# godot-ok: <reason>` on or above the line.
+It reads `.gd` and `.tscn` files. Point it at the installed skill rather than copying the script into the project, so every project runs the current rules. CI installs the skill with `npx skills add LightForgeLabsStudio/godot-skills -g -y`.
+
+`--report` prints findings without failing, which is useful for sizing a retrofit on an existing codebase. Tag a deliberate exception `# godot-ok: <reason>` (`; godot-ok: <reason>` in a `.tscn`) on or above the line.
 
 ## Develop
 

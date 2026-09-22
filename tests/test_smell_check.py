@@ -73,6 +73,34 @@ class SmellCheckTest(unittest.TestCase):
         )
         self.assertEqual(codes(source), ["G01"])
 
+    def test_container_child_offsets_in_scene(self) -> None:
+        scene = (
+            '[node name="Card" type="PanelContainer"]\n'
+            "custom_minimum_size = Vector2(92, 90)\n"
+            "\n"
+            '[node name="Margin" type="MarginContainer" parent="."]\n'
+            "layout_mode = 2\n"
+            "\n"
+            '[node name="Name" type="Label" parent="Margin"]\n'
+            "layout_mode = 2\n"
+            "\n"
+            '[node name="Pip" type="Panel" parent="."]\n'
+            "layout_mode = 0\n"
+            "offset_left = 63.0\n"
+            "\n"
+            '[node name="Cost" type="Label" parent="Pip"]\n'
+            "layout_mode = 1\n"
+            "\n"
+            "; godot-ok: overlay sized by script\n"
+            '[node name="Border" type="Panel" parent="."]\n'
+            "layout_mode = 1\n"
+            "\n"
+            '[node name="Glow" type="Panel" parent="."]\n'
+            "layout_mode = 1\n"
+        )
+        findings = smell_check.check_scene(Path("x.tscn"), scene)
+        self.assertEqual([(f.code, f.line) for f in findings], [("G12", 10), ("G12", 21)])
+
     def test_exit_codes(self) -> None:
         fixture = Path(__file__).with_name("fixture_tmp")
         fixture.mkdir(exist_ok=True)

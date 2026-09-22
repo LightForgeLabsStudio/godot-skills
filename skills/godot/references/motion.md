@@ -39,6 +39,20 @@ Containers place their children and ignore manual positioning, so a layout whose
 2. On any change — item added or removed, hover, drag start or end, resize — the layout recomputes each view's target position, rotation, scale and `z_index`. A fan is a slice of an arc; overlap tightens as the count grows; the hovered card lifts and straightens, and its neighbours part.
 3. Each view eases toward its target (above). The layout never sets `position` directly.
 
+Items enter and leave on the model's signals (`add_card` on `card_drawn`, `remove_card` on a play), and the layout recomputes targets only when something changes: an item added or removed, hover, a drag starting or ending, a resize. Views ease every frame; targets don't.
+
+### Hover in animated layouts
+
+The **layout** decides which child is hovered, not the child. A child that decides for itself lifts off the pointer, loses hover, drops back under it and regains it: it jitters. So:
+
+- Each child's `mouse_filter` is `IGNORE` for hover. The layout reads the pointer and tests it against each item's **resting** slot, which doesn't move when the item lifts.
+- A slot's hover zone runs from the bottom of the screen up to the top of the lifted item, so moving up onto a lifted card keeps it hovered.
+- Hover is **sticky**: the hovered item keeps it until the pointer is inside another slot's zone by a margin, or leaves the layout's zone.
+- The lift is applied in one place, from one tunable value.
+- Input order follows the scene tree, not `z_index`. Raising a child's `z_index` draws it on top, but an overlapping sibling later in the tree still gets the pointer, which is one more reason the layout owns hover.
+
+The hover function is pure maths over slot rectangles and the pointer, so test it with GUT: bottom edge to lifted top keeps the same item, and a slot boundary doesn't alternate.
+
 A dragged view leaves the layout (reparent to a drag layer above everything, `reparent(node, true)` keeps its global transform), and the layout closes the gap by recomputing targets for the remaining views. On cancel, the view reparents back and its target is its slot again, so it glides home while the hand reopens the gap.
 
 ## Drag

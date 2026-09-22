@@ -14,7 +14,7 @@ Check the version before trusting any advice: most Godot material online is Godo
 1. **Sketch the scene tree.** Before writing code for anything visible, write its node tree: which nodes, which are their own `.tscn`, which script owns which job, which signals go up and which calls go down, which `Resource`s hold data. Done when every element of the spec or mock maps to a node in the sketch. At design time, the sketch is the ticket's **Godot structure** section — template in [references/ticket-section.md](references/ticket-section.md).
 2. **Pick each primitive** from the table below. Where a row points at a reference, read it before building that part.
 3. **Build in scenes.** Author node trees in `.tscn` files; scripts instance scenes and set state on them. Styles, fonts and colours live in the project `Theme`.
-4. **Verify.** Run `scripts/smell_check.py` over the game code and clear every finding, either by switching to the native primitive or by tagging a deliberate exception `# godot-ok: <reason>` on or above the line. For anything that moves, capture a motion clip (`--write-movie out.png --fixed-fps 30 --quit-after N`) and check each transition in the frames. Done when the check is green and every transition in the spec shows in a clip.
+4. **Verify by looking.** Run `scripts/smell_check.py` over the game code (it reads `.gd` and `.tscn`) and clear every finding, either by switching to the native primitive or by tagging a deliberate exception `# godot-ok: <reason>` (`; godot-ok: <reason>` in a `.tscn`) on or above the line. Wire it into validation so a non-zero exit fails the build. Then capture frames of every state and a motion clip of every transition (`--write-movie out.png --fixed-fps 30 --quit-after N`), open the frames, and compare each against the spec or mock. Attach them wherever the work is reported. Done when the check fails the build on a finding and is green, and you have looked at a frame of every state and transition and each one matches. A report that the game "boots" or "runs" is not verification; a frame you have looked at is.
 
 ## Primitives
 
@@ -25,6 +25,9 @@ Check the version before trusting any advice: most Godot material online is Godo
 | Text | `Label` / `RichTextLabel`, styled by the theme | `draw_string`, `ThemeDB.fallback_font` |
 | Panels, badges, button looks | `StyleBox` in the `Theme`, or a theme type variation | `StyleBoxFlat.new()` in script |
 | Static UI layout | Containers and anchors in a `.tscn` | `Label.new()` / `add_child` building UI in `_ready` |
+| Overlays on a container (badge, border, pip) | A plain `Control` root holding the container and the overlays as siblings | Children placed by offsets inside a container, which stretches them to fill it |
+| Art on a card or panel | `StyleBoxTexture` in the theme, `NinePatchRect` for frames, `TextureRect` for pictures — [references/art.md](references/art.md) | `Sprite2D` inside the UI tree |
+| Art in the world | `Sprite2D`, `AnimatedSprite2D`, `TileMapLayer` — [references/art.md](references/art.md) | `Polygon2D` placeholders standing in for finished art |
 | A layout whose children animate (card hand, radial menu) | A custom `Control` computing target transforms; children ease toward them — [references/motion.md](references/motion.md) | Animated children inside a `BoxContainer` |
 | Reacting to game events | Signals from the model, connected by the view | Polling every frame and diffing arrays to guess what changed |
 | A list that changes (hand, inventory) | One persistent view per item, keyed by the item; add and remove singly | Freeing every child and re-instancing on each change |
@@ -49,3 +52,4 @@ Call down, signal up. A parent calls methods on its children; a child emits sign
 - [references/ticket-section.md](references/ticket-section.md) — the Godot structure section every Godot ticket carries.
 - [references/motion.md](references/motion.md) — target-easing layouts, tweens, drag and snap-back.
 - [references/ui.md](references/ui.md) — themes, containers, input routing between UI and world.
+- [references/art.md](references/art.md) — where art goes in UI versus world, and pixel-art settings.

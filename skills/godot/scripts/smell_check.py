@@ -3,8 +3,8 @@
 
 Usage: smell_check.py [--report] [--exclude DIR ...] [PATH ...]
 
-Scans .gd files under each PATH (default: the current directory) and prints
-one line per finding. Exits 1 when anything is found, unless --report is set.
+Scans .gd and .tscn files under each PATH (default: the current directory)
+and prints one line per finding. Exits 1 when anything is found, unless --report is set.
 Tag a deliberate exception with `# godot-ok: <reason>` on the line or on a
 comment line directly above it. The rules map to the primitives table in
 SKILL.md.
@@ -19,7 +19,7 @@ import re
 import sys
 
 DEFAULT_EXCLUDES = {"addons", ".godot", ".git", ".venv", "node_modules"}
-OK_TAG = re.compile(r"#\s*godot-ok:\s*\S")
+OK_TAG = re.compile(r"[#;]\s*godot-ok:\s*\S")
 FUNC = re.compile(r"^(?:static\s+)?func\s+(\w+)")
 STRING = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 UI_TYPES = (
@@ -101,6 +101,16 @@ RULES = (
         only_in=("_physics_process",),
     ),
 )
+CONTAINER_TYPES = {
+    "AspectRatioContainer", "BoxContainer", "CenterContainer", "FlowContainer",
+    "FoldableContainer", "GridContainer", "HBoxContainer", "HFlowContainer",
+    "HSplitContainer", "MarginContainer", "PanelContainer", "ScrollContainer",
+    "SplitContainer", "SubViewportContainer", "TabContainer", "VBoxContainer",
+    "VFlowContainer", "VSplitContainer",
+}
+NODE_HEADER = re.compile(r"^\[node\s+(.*)\]\s*$")
+HEADER_ATTR = re.compile(r'(\w+)="([^"]*)"')
+PLACED = re.compile(r"^(?:layout_mode\s*=\s*[01]|offset_(?:left|top|right|bottom)\s*=)")
 REBUILD_LOOP = re.compile(r"^\s*for\s+(\w+)\s+in\s+.*\bget_children\s*\(\s*\)")
 
 
@@ -126,7 +136,7 @@ def is_excepted(lines: list[str], index: int) -> bool:
     if OK_TAG.search(lines[index]):
         return True
     above = index - 1
-    return above >= 0 and lines[above].strip().startswith("#") and bool(OK_TAG.search(lines[above]))
+    return above >= 0 and lines[above].strip().startswith(("#", ";")) and bool(OK_TAG.search(lines[above]))
 
 
 def check_source(path: Path, source: str) -> list[Finding]:
@@ -163,13 +173,61 @@ def check_source(path: Path, source: str) -> list[Finding]:
     return findings
 
 
-def gd_files(root: Path, excludes: set[str]) -> list[Path]:
+def check_scene(path: Path, source: str) -> list[Finding]:
+    """G12: a child of a Container placed by offsets or anchors, which the container ignores."""
+    lines = source.splitlines()
+    types: dict[str, str] = {}
+    findings: list[Finding] = []
+    current_parent_type = ""
+    current_line = 0
+    current_name = ""
+    flagged = False
+    excepted = False
+    for index, raw in enumerate(lines):
+        header = NODE_HEADER.match(raw)
+        if header:
+            attrs = dict(HEADER_ATTR.findall(header.group(1)))
+            name = attrs.get("name", "")
+            parent = attrs.get("parent")
+            node_path = "." if parent is None else name if parent == "." else f"{parent}/{name}"
+            types[node_path] = attrs.get("type", "")
+            current_parent_type = "" if parent is None else types.get(parent, "")
+            current_line, current_name = index + 1, name
+            flagged = False
+            excepted = is_excepted(lines, index)
+            continue
+        if raw.startswith("["):
+            current_parent_type = ""
+            continue
+        if (
+            current_parent_type in CONTAINER_TYPES
+            and not flagged
+            and not excepted
+            and PLACED.match(raw.strip())
+        ):
+            flagged = True
+            findings.append(
+                Finding(
+                    path,
+                    current_line,
+                    "G12",
+                    "container-child-offsets",
+                    f"{current_name} is placed by offsets inside a {current_parent_type}, which"
+                    " ignores them; make it a sibling of the container under a plain Control",
+                )
+            )
+    return findings
+
+
+def source_files(root: Path, excludes: set[str]) -> list[Path]:
+    suffixes = {".gd", ".tscn"}
     if root.is_file():
-        return [root] if root.suffix == ".gd" else []
+        return [root] if root.suffix in suffixes else []
     return sorted(
         path
-        for path in root.rglob("*.gd")
-        if not any(part in excludes for part in path.relative_to(root).parts)
+        for path in root.rglob("*")
+        if path.suffix in suffixes
+        and not any(part in excludes for part in path.relative_to(root).parts)
     )
 
 
@@ -186,8 +244,10 @@ def main(argv: list[str] | None = None) -> int:
         if not root.exists():
             print(f"smell_check: no such path: {root}", file=sys.stderr)
             return 2
-        for path in gd_files(root, excludes):
-            findings.extend(check_source(path, path.read_text(encoding="utf-8")))
+        for path in source_files(root, excludes):
+            source = path.read_text(encoding="utf-8")
+            check = check_scene if path.suffix == ".tscn" else check_source
+            findings.extend(check(path, source))
 
     for finding in findings:
         print(finding)
