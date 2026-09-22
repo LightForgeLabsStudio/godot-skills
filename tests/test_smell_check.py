@@ -101,6 +101,47 @@ class SmellCheckTest(unittest.TestCase):
         findings = smell_check.check_scene(Path("x.tscn"), scene)
         self.assertEqual([(f.code, f.line) for f in findings], [("G12", 10), ("G12", 21)])
 
+    def test_exclude_matches_file_and_folder_names_by_glob(self) -> None:
+        parts_debug_file = ("scripts", "ui", "AudioDebugPanel.gd")
+        parts_debug_dir = ("scripts", "debug", "Grid.gd")
+        parts_game = ("scripts", "ui", "HPBar.gd")
+        excludes = {"debug", "*Debug*"}
+        self.assertTrue(smell_check.is_excluded(parts_debug_file, excludes))
+        self.assertTrue(smell_check.is_excluded(parts_debug_dir, excludes))
+        self.assertFalse(smell_check.is_excluded(parts_game, excludes))
+
+    def test_baseline_ignores_known_findings_and_fails_on_new_ones(self) -> None:
+        fixture = Path(__file__).with_name("fixture_baseline")
+        fixture.mkdir(exist_ok=True)
+        baseline = fixture / "baseline.txt"
+        source = fixture / "a.gd"
+        try:
+            source.write_text('func f() -> void:\n\tset_meta("a", 1)\n', encoding="utf-8")
+            self.assertEqual(smell_check.main([str(source), "--write-baseline", str(baseline)]), 0)
+            self.assertEqual(smell_check.main([str(source), "--baseline", str(baseline)]), 0)
+            # A line added above shifts line numbers; the known finding still matches.
+            source.write_text(
+                'func f() -> void:\n\tpass\n\tset_meta("a", 1)\n\tset_meta("b", 2)\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(smell_check.main([str(source), "--baseline", str(baseline)]), 1)
+            new, unused = smell_check.apply_baseline(
+                smell_check.check_source(source, source.read_text(encoding="utf-8")),
+                smell_check.read_baseline(baseline),
+            )
+            self.assertEqual([f.line for f in new], [4])
+            self.assertEqual(unused, 0)
+            source.write_text("func f() -> void:\n\tpass\n", encoding="utf-8")
+            new, unused = smell_check.apply_baseline(
+                smell_check.check_source(source, source.read_text(encoding="utf-8")),
+                smell_check.read_baseline(baseline),
+            )
+            self.assertEqual((new, unused), ([], 1))
+        finally:
+            for path in fixture.iterdir():
+                path.unlink()
+            fixture.rmdir()
+
     def test_exit_codes(self) -> None:
         fixture = Path(__file__).with_name("fixture_tmp")
         fixture.mkdir(exist_ok=True)
