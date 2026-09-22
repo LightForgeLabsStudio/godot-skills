@@ -62,3 +62,10 @@ For dropping onto other `Control`s, Godot's built-in drag and drop fits: `_get_d
 ## Checking motion
 
 A still frame can't show motion. Capture a clip with `--write-movie out.png --fixed-fps 30 --quit-after N` and look through the frames of each transition: no frame where anything teleports, and every interrupted motion continues smoothly from where it was.
+
+A clip driven by scripted input (`Input.parse_input_event`) is a test, so it checks its own outcome:
+
+- Take every pointer position from the nodes (a card's global rect, a world target through the canvas transform), never from literals. The window a clip is captured in may not be the base resolution.
+- Set `button_mask` on mouse motion while a button is held; drag code reads it.
+- Wait for the scene to settle (cards dealt in, layout at rest) before the first input.
+- End the clip by asserting the transition happened (a card left the hand, a job was queued, a hover index was set), and exit non-zero if it didn't. Run the clips headless, without `--write-movie`, in validation, so a clip that does nothing fails the build instead of "completing".
