@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Flag GDScript that bypasses Godot's native primitives.
+
+Usage: smell_check.py [--report] [--exclude DIR ...] [PATH ...]
+
+Scans .gd files under each PATH (default: the current directory) and prints
+one line per finding. Exits 1 when anything is found, unless --report is set.
+Tag a deliberate exception with `# godot-ok: <reason>` on the line or on a
+comment line directly above it. The rules map to the primitives table in
+SKILL.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import sys
+
+DEFAULT_EXCLUDES = {"addons", ".godot", ".git", ".venv", "node_modules"}
+OK_TAG = re.compile(r"#\s*godot-ok:\s*\S")
+FUNC = re.compile(r"^(?:static\s+)?func\s+(\w+)")
+STRING = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+UI_TYPES = (
+    "Label|RichTextLabel|Button|Panel|PanelContainer|MarginContainer|HBoxContainer|"
+    "VBoxContainer|GridContainer|CenterContainer|TextureRect|ColorRect"
+)
+
+
+@dataclass(frozen=True)
+class Rule:
+    code: str
+    name: str
+    pattern: re.Pattern[str]
+    message: str
+    only_in: tuple[str, ...] = ()
+
+
+RULES = (
+    Rule(
+        "G01",
+        "drawn-text",
+        re.compile(r"\bdraw_(?:string|char|multiline_string)(?:_outline)?\s*\("),
+        "text drawn in _draw; use a Label styled by the theme",
+    ),
+    Rule(
+        "G02",
+        "fallback-font",
+        re.compile(r"\bThemeDB\.fallback_font\b"),
+        "engine placeholder font; assign a real font in the theme",
+    ),
+    Rule(
+        "G03",
+        "meta-state",
+        re.compile(r"\b[sg]et_meta\s*\("),
+        "state held in metadata; use a typed var",
+    ),
+    Rule(
+        "G04",
+        "stylebox-in-code",
+        re.compile(r"\bStyleBox\w*\.new\s*\("),
+        "StyleBox built in script; put it in the Theme",
+    ),
+    Rule(
+        "G05",
+        "ui-in-code",
+        re.compile(rf"\b(?:{UI_TYPES})\.new\s*\("),
+        "UI node built in script; author it in a .tscn",
+    ),
+    Rule(
+        "G07",
+        "rect-hit-test",
+        re.compile(r"\bRect2i?\s*\(.*\.has_point\s*\("),
+        "hit test by rectangle maths; use Area2D picking or a Control",
+    ),
+    Rule(
+        "G08",
+        "redraw-every-frame",
+        re.compile(r"\bqueue_redraw\s*\(\s*\)"),
+        "repaint every frame; make the visuals nodes and update them on change",
+        only_in=("_process", "_physics_process"),
+    ),
+    Rule(
+        "G09",
+        "untyped-onready",
+        re.compile(r"^@onready\s+var\s+\w+\s*:?=\s*(?:\$|%|get_node\b)"),
+        "untyped node reference; declare the type (@onready var x: Type = %Name)",
+    ),
+    Rule(
+        "G10",
+        "literal-viewport",
+        re.compile(r"\b(?:1280|1366|1600|1920|2560|3840)(?:\.0)?\s*,\s*\d"),
+        "literal screen size; use anchors, containers or a Camera2D",
+    ),
+    Rule(
+        "G11",
+        "visuals-in-physics",
+        re.compile(r"\.(?:text|modulate|self_modulate)\s*=|\.refresh\s*\("),
+        "visual update in _physics_process; refresh views in _process or on signals",
+        only_in=("_physics_process",),
+    ),
+)
+REBUILD_LOOP = re.compile(r"^\s*for\s+(\w+)\s+in\s+.*\bget_children\s*\(\s*\)")
+
+
+@dataclass(frozen=True)
+class Finding:
+    path: Path
+    line: int
+    code: str
+    name: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line}: {self.code} {self.name}: {self.message}"
+
+
+def code_only(line: str) -> str:
+    """Blank out string literals, then drop any trailing comment."""
+    blanked = STRING.sub('""', line)
+    return blanked.split("#", 1)[0]
+
+
+def is_excepted(lines: list[str], index: int) -> bool:
+    if OK_TAG.search(lines[index]):
+        return True
+    above = index - 1
+    return above >= 0 and lines[above].strip().startswith("#") and bool(OK_TAG.search(lines[above]))
+
+
+def check_source(path: Path, source: str) -> list[Finding]:
+    lines = source.splitlines()
+    findings: list[Finding] = []
+    current_func = ""
+    for index, raw in enumerate(lines):
+        match = FUNC.match(raw)
+        if match:
+            current_func = match.group(1)
+        elif raw and not raw[0].isspace() and not raw.startswith("#"):
+            current_func = ""
+        code = code_only(raw)
+        if not code.strip() or is_excepted(lines, index):
+            continue
+        for rule in RULES:
+            if rule.only_in and current_func not in rule.only_in:
+                continue
+            if rule.pattern.search(code):
+                findings.append(Finding(path, index + 1, rule.code, rule.name, rule.message))
+        loop = REBUILD_LOOP.match(code)
+        if loop:
+            freed = re.compile(rf"\b{re.escape(loop.group(1))}\.(?:queue_free|free)\s*\(")
+            if any(freed.search(code_only(body)) for body in lines[index + 1 : index + 5]):
+                findings.append(
+                    Finding(
+                        path,
+                        index + 1,
+                        "G06",
+                        "rebuild-by-free",
+                        "children freed and rebuilt; keep one persistent view per item",
+                    )
+                )
+    return findings
+
+
+def gd_files(root: Path, excludes: set[str]) -> list[Path]:
+    if root.is_file():
+        return [root] if root.suffix == ".gd" else []
+    return sorted(
+        path
+        for path in root.rglob("*.gd")
+        if not any(part in excludes for part in path.relative_to(root).parts)
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("paths", nargs="*", default=["."], type=Path)
+    parser.add_argument("--report", action="store_true", help="always exit 0")
+    parser.add_argument("--exclude", action="append", default=[], help="directory name to skip")
+    args = parser.parse_args(argv)
+
+    excludes = DEFAULT_EXCLUDES | set(args.exclude)
+    findings: list[Finding] = []
+    for root in args.paths:
+        if not root.exists():
+            print(f"smell_check: no such path: {root}", file=sys.stderr)
+            return 2
+        for path in gd_files(root, excludes):
+            findings.extend(check_source(path, path.read_text(encoding="utf-8")))
+
+    for finding in findings:
+        print(finding)
+    counts: dict[str, int] = {}
+    for finding in findings:
+        key = f"{finding.code} {finding.name}"
+        counts[key] = counts.get(key, 0) + 1
+    summary = ", ".join(f"{key} x{count}" for key, count in sorted(counts.items()))
+    print(f"smell_check: {len(findings)} finding(s)" + (f" - {summary}" if summary else ""))
+    return 0 if args.report or not findings else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
