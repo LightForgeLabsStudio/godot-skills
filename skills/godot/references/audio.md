@@ -16,6 +16,7 @@ Sound is a node, like everything visible. The node that owns an event owns the p
 - **Overlap**: `max_polyphony` (default 1) is how many sounds one player plays at once; past it, the oldest is cut. Raise it for rapid one-shots from one source instead of pooling players.
 - **Looping is an import setting**: WAV *Loop Mode* (Forward and others, with loop points), Ogg and MP3 *Loop* with *Loop Offset*. A looping asset never emits `finished`; code starts and stops the player.
 - **WAV for short, repeated effects; Ogg for music and long sounds.** WAV decodes almost free; Ogg is smaller and costs CPU. WAV import compresses with Quite OK Audio by default. *Trim* removes the silence that delays a one-shot.
+- **Synthesized sound**: bake a fixed cue to a WAV asset (build an `AudioStreamWAV` and call `save_to_wav()`, or export from any synth tool) and play it like any clip. `AudioStreamGenerator` is for sound driven continuously by live state; the class reference advises C# or GDExtension, or a low mix rate (11025 or 22050 Hz) from GDScript.
 - **Music**: `AudioStreamPlaylist` (ordered or shuffled, with fades), `AudioStreamInteractive` (clips and beat-timed transitions, switched with `get_stream_playback().switch_to_clip_by_name()`), and `AudioStreamSynchronized` (stems in sync). All are streams on an ordinary player.
 
 ## Buses
