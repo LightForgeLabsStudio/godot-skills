@@ -33,6 +33,9 @@ Check the version before trusting any advice: most Godot material online is Godo
 | A list that changes (hand, inventory) | One persistent view per item, keyed by the item; add and remove singly | Freeing every child and re-instancing on each change |
 | One-shot motion (pop, shake, fly-to) | `Tween` from `create_tween()` on the moving node | Countdown floats passed down through refresh calls |
 | Authored, multi-track motion | `AnimationPlayer` | Hand-sequenced timers |
+| A sound (UI, world, loop, one-shot) | `AudioStreamPlayer` for UI, `AudioStreamPlayer2D` as a child of the world object that makes it; authored in the `.tscn` on a named bus — [references/audio.md](references/audio.md) | `AudioStreamPlayer.new()` in script; volume or pan computed from distance by hand |
+| Variation on a repeated sound | `AudioStreamRandomizer` `.tres` as the player's `stream`; `max_polyphony` for overlap | `randf_range` on `pitch_scale`; a pool of duplicate players |
+| Sound that freezes with the game | The player's `process_mode`: a node that can't process pauses its streams | `stop()` / `play()` pairs that save and restore positions |
 | World objects that move | Move in `_physics_process` with physics interpolation on | Transforms set in `_process` on interpolated nodes |
 | UI easing and view refresh | `_process` | Visual work in `_physics_process` |
 | Framing the world | `Camera2D` | World laid out against literal viewport sizes |
@@ -53,3 +56,4 @@ Call down, signal up. A parent calls methods on its children; a child emits sign
 - [references/motion.md](references/motion.md) — target-easing layouts, tweens, drag and snap-back.
 - [references/ui.md](references/ui.md) — themes, containers, input routing between UI and world.
 - [references/art.md](references/art.md) — where art goes in UI versus world, and pixel-art settings.
+- [references/audio.md](references/audio.md) — players, buses, variation, looping, the 2D listener, and pause.
