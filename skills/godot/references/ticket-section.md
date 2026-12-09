@@ -37,6 +37,8 @@ Copy the block below into the ticket and replace the example.
 | Cancel, card returns | release off target / right-click | target-easing back to slot | ~0.2s |
 | Money bumps | `money_changed` | `Tween` on scale | 0.35s |
 
+Durations and levels are starting values for tuning: tests read them from the scene, never pin them.
+
 ### Acceptance clips
 - Draw, hover, drag to a field, cancel back to the hand, play. One `--write-movie` clip each.
 ```
